@@ -1,0 +1,55 @@
+name: Build Glass Launcher APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Ambil isi repo
+        uses: actions/checkout@v5
+
+      - name: Ekstrak ZIP
+        run: |
+          set -euo pipefail
+          zipfile=""
+          while IFS= read -r -d '' z; do
+            if unzip -Z1 "$z" 2>/dev/null | grep 'GlassLauncher/build\.sh$' >/dev/null; then
+              zipfile="$z"
+            fi
+          done < <(find . -maxdepth 3 -iname '*.zip' -print0 | sort -zV)
+          if [ -z "$zipfile" ]; then
+            echo "::error::GlassLauncher.zip tidak ditemukan. Upload file ZIP-nya ke repo."
+            exit 1
+          fi
+          echo "Memakai: $zipfile"
+          rm -rf "$RUNNER_TEMP/project"
+          mkdir -p "$RUNNER_TEMP/project"
+          unzip -q "$zipfile" -d "$RUNNER_TEMP/project"
+
+      - name: Pasang alat build Android
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y aapt apksigner zipalign dalvik-exchange android-sdk-platform-23
+
+      - name: Build APK
+        run: |
+          set -euo pipefail
+          script="$(find "$RUNNER_TEMP/project" -type f -path '*GlassLauncher/build.sh' -print -quit)"
+          bash "$script"
+          mkdir -p "$RUNNER_TEMP/apk"
+          cp "$(dirname "$script")/out/GlassLauncher.apk" "$RUNNER_TEMP/apk/"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: GlassLauncher-APK
+          path: ${{ runner.temp }}/apk/GlassLauncher.apk
+          if-no-files-found: error
+          
